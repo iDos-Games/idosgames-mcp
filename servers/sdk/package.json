@@ -1,6 +1,6 @@
 {
   "name": "@idosgames/mcp",
-  "version": "0.1.57",
+  "version": "0.1.58",
   "mcpName": "com.idosgames/sdk",
   "description": "MCP server that serves the iDosGames Module & Skills Registry to AI coding agents (Claude Code, Codex, Cursor…): list/pull composable game modules and the host scaffold, and load skills for @idosgames/core, the module contract, and composition; plus token launch and trade for game tokens from a local wallet key (EVM Uniswap V4 and Solana).",
   "type": "module",
@@ -48,6 +48,6 @@
     "ethers": "^6.13.5"
   },
   "devDependencies": {
-    "@idosgames/timeline": "^0.1.0"
+    "@idosgames/timeline": "^0.3.0"
   }
 }
