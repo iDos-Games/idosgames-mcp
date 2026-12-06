@@ -68,7 +68,7 @@ export const VIDEO_TOOLS: Tool[] = [
 
 type Content = { ok: true; value: unknown } | { ok: false; error: string };
 
-const TITLE_ID = /^([A-Z0-9]{8})(-DEV)?$/;
+const TITLE_ID = /^([A-Z0-9]+)(-DEV)?$/;
 
 /**
  * Адрес игры по умолчанию — как `TitleHostNames` платформы (зеркало TitleHostWorker/src/host.ts):
