@@ -121,7 +121,7 @@ Serves the iDos Games **Module & Skills Registry** to coding agents:
 | `search` | Find a ready module by the feature you need |
 | `validate_asset` / `validate_video` | Check a video-studio asset or video package with the studio's own code; with `title_id` — the link that opens the video in the app |
 | `get_local_wallet` | Addresses of the wallets this server can sign with (keys stay local, never returned) |
-| `build_launch_tx` / `send_launch_tx` | Turn the hosted `build_token_launch_tx` answer into transactions for your wallet, or sign and send them with the local key |
+| `build_launch_tx` / `send_launch_tx` | Turn the hosted `build_token_launch_tx` answer into transactions for your wallet, or sign and send them with the local key. Only a launch of the platform is signed: its addresses are checked against the public chain registry |
 | `quote_token_trade` / `build_token_trade` / `send_token_trade` | Quote, build (unsigned) or sign and send a buy or sell of a game's token (EVM Uniswap V4, Solana) |
 
 All registry tools are read-only and return content. The agent writes the files into its own project. The registry
