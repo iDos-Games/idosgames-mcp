@@ -120,6 +120,7 @@ Serves the iDos Games **Module & Skills Registry** to coding agents:
 | `list_skills` / `get_skill` | How to code against `@idosgames/core`, the module contract and composition |
 | `search` | Find a ready module by the feature you need |
 | `validate_asset` / `validate_video` | Check a video-studio asset or video package with the studio's own code; with `title_id` — the link that opens the video in the app |
+| `validate_cartoon` | Check a 3D cartoon studio project with the studio's own code; with `ops` — apply edit operations and get each one's errors |
 | `get_local_wallet` | Addresses of the wallets this server can sign with (keys stay local, never returned) |
 | `build_launch_tx` / `send_launch_tx` | Turn the hosted `build_token_launch_tx` answer into transactions for your wallet, or sign and send them with the local key. Only a launch of the platform is signed: its addresses are checked against the public chain registry |
 | `quote_token_trade` / `build_token_trade` / `send_token_trade` | Quote, build (unsigned) or sign and send a buy or sell of a game's token (EVM Uniswap V4, Solana) |
