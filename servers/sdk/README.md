@@ -32,23 +32,24 @@ IDOSGAMES_REGISTRY_URL=https://cloud.idosgames.com/drive/registry/latest
 
 ## Tools
 
-| Tool                | Purpose                                                      |
-| ------------------- | ------------------------------------------------------------ |
-| `list_modules`      | Catalog of modules (id, name, type, engine, genre, deps)     |
-| `get_module {id}`   | One module's full source + install/registration instructions |
-| `list_skills`       | Available skills (name + description)                        |
-| `get_skill {name}`  | A skill's full `SKILL.md` + reference files                  |
-| `get_host_scaffold` | The host-shell files for a new project                       |
-| `get_manifest`      | `@idosgames` runtime packages + exact versions               |
-| `search {query}`    | Keyword search over modules and skills                       |
-| `validate_asset`    | Check a video-studio asset with the studio's own validator   |
-| `validate_video`    | Check a video package `{ spec, assets }`; `title_id` → link  |
-| `get_local_wallet`  | Addresses of the wallets this server can sign with           |
+| Tool                | Purpose                                                       |
+| ------------------- | ------------------------------------------------------------- |
+| `list_modules`      | Catalog of modules (id, name, type, engine, genre, deps)      |
+| `get_module {id}`   | One module's full source + install/registration instructions  |
+| `list_skills`       | Available skills (name + description)                         |
+| `get_skill {name}`  | A skill's full `SKILL.md` + reference files                   |
+| `get_host_scaffold` | The host-shell files for a new project                        |
+| `get_manifest`      | `@idosgames` runtime packages + exact versions                |
+| `search {query}`    | Keyword search over modules and skills                        |
+| `validate_asset`    | Check a video-studio asset with the studio's own validator    |
+| `validate_video`    | Check a video package `{ spec, assets }`; `title_id` → link   |
+| `validate_cartoon`  | Check a cartoon-studio project; `ops` → apply and report      |
+| `get_local_wallet`  | Addresses of the wallets this server can sign with            |
 | `build_launch_tx`   | Hosted `build_token_launch_tx` answer → unsigned transactions |
-| `send_launch_tx`    | Sign and send that launch with the local key                 |
-| `quote_token_trade` | Live quote for buying or selling a game's token              |
-| `build_token_trade` | Unsigned buy or sell for a wallet you control                |
-| `send_token_trade`  | Buy or sell with the local key                               |
+| `send_launch_tx`    | Sign and send that launch with the local key (platform only)  |
+| `quote_token_trade` | Live quote for buying or selling a game's token               |
+| `build_token_trade` | Unsigned buy or sell for a wallet you control                 |
+| `send_token_trade`  | Buy or sell with the local key                                |
 
 Tools **return** content; the agent writes files into its own project (standard MCP pattern). A
 typical flow: `get_host_scaffold` → write to root → `get_module {id}` for each chosen module → write
@@ -65,9 +66,9 @@ Solana). The hosted server checks and reserves a launch (`prepare_token_launch`,
 finishes it (`submit_launch_tx`); this server builds the transactions on your computer and, if you give it a key,
 signs them. Keys come only from this server's environment and never leave your computer:
 
-| Variable | Value |
-| --- | --- |
-| `IDOSGAMES_EVM_PRIVATE_KEY` / `IDOSGAMES_EVM_KEY_FILE` | `0x…` key, or a path to a file with it |
+| Variable                                                    | Value                                                 |
+| ----------------------------------------------------------- | ----------------------------------------------------- |
+| `IDOSGAMES_EVM_PRIVATE_KEY` / `IDOSGAMES_EVM_KEY_FILE`      | `0x…` key, or a path to a file with it                |
 | `IDOSGAMES_SOLANA_KEYPAIR` / `IDOSGAMES_SOLANA_PRIVATE_KEY` | path to a solana-keygen JSON file, or that JSON array |
 
 No spending caps: every `send_*` call spends from that wallet exactly what it asks for.

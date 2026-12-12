@@ -24,6 +24,6 @@ export default defineConfig({
   // Проверка роликов (validate_asset / validate_video) — код @idosgames/timeline и /characters, вшитый в
   // сборку: тот же валидатор, что у игроков, без зависимостей в рантайме. three в нужные пути не попадает
   // (sideEffects: false у обоих пакетов), поэтому он внешний — на случай, если ссылка всё же останется.
-  noExternal: ["@idosgames/timeline", "@idosgames/characters"],
+  noExternal: ["@idosgames/timeline", "@idosgames/characters", "@idosgames/cartoon"],
   define: { __MCP_VERSION__: JSON.stringify(version) },
 });

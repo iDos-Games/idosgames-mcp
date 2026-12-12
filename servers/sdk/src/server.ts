@@ -14,6 +14,7 @@ import {
 } from "./registry.js";
 import { callTokenTool, TOKEN_TOOLS } from "./token.js";
 import { callVideoTool, VIDEO_TOOLS } from "./video.js";
+import { callCartoonTool, CARTOON_TOOLS } from "./cartoon.js";
 
 // Injected at build time from package.json (tsup.config.ts `define`). Run from source (tests, tsx) it
 // is absent — hence the fallback instead of a ReferenceError.
@@ -127,6 +128,7 @@ const TOOLS: Tool[] = [
     },
   },
   ...VIDEO_TOOLS,
+  ...CARTOON_TOOLS,
   ...TOKEN_TOOLS,
 ];
 
@@ -154,6 +156,7 @@ const SERVER_INSTRUCTIONS = [
   "game/app module source you write under src/modules/{id}/), get_manifest (exact @idosgames/* runtime",
   "versions), and list_skills / get_skill (how to code against @idosgames/core and the module contract).",
   "validate_asset / validate_video check a video-studio asset or video package with the studio's own code (free, offline).",
+  "validate_cartoon checks a 3D cartoon studio project and applies edit operations with the studio's own code (free, offline).",
   "It does NOT read or change any live Title's data.",
   "To configure a live Title's settings (TitlePublicConfiguration) or generate assets",
   "(image / audio / 3D / video / text), that is a SEPARATE server — the iDosGames Title-configuration MCP:",
@@ -267,6 +270,8 @@ export function createServer(): Server {
           return json({ modules, skills });
         }
         default: {
+          const cartoon = callCartoonTool(name, args);
+          if (cartoon) return cartoon.ok ? json(cartoon.value) : fail(cartoon.error);
           const video = await callVideoTool(name, args);
           if (video) return video.ok ? json(video.value) : fail(video.error);
           const token = await callTokenTool(name, args);
