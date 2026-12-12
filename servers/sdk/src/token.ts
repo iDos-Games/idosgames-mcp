@@ -1,11 +1,15 @@
 import { readFileSync } from "node:fs";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { guardEvmLaunch, guardSolanaLaunch } from "./launchGuard.js";
 
 // Выпуск и торговля токенами игр С КОШЕЛЬКА ЧЕЛОВЕКА (решение владельца 25.11.2026, варианты B и C). Удалённый MCP
 // платформы (site.idosgames.com/api/v2/mcp) проверяет черновик, бронирует адрес, подписывает условия и финализирует
 // выпуск; здесь, на компьютере человека, транзакция собирается пакетом @idosgames/token (B: вернуть агенту) и
 // подписывается локальным ключом (C: отправить). Ключ берётся только из переменных окружения, к нам не уходит и в
 // ответах тулов не печатается. Потолков сумм нет: решает сам человек.
+//
+// ⚠⚠ Ключ подписывает только то, чьи адреса сверены с реестром сетей платформы, никогда адрес или RPC из аргумента
+// тула: аргументы пишет агент, а он читает чужой текст. Сделки: `tradeContext`; выпуск: `launchGuard.ts` (аудит №15).
 //
 // Ключи:
 //   IDOSGAMES_EVM_PRIVATE_KEY      0x… приватный ключ EVM (или IDOSGAMES_EVM_KEY_FILE: путь к файлу с ним)
@@ -36,19 +40,27 @@ const reads = (title: string): Tool["annotations"] => ({
 });
 
 const TRADE_PROPS = {
-  game_id: { type: "string", description: "TitleID of the game whose token to trade." },
+  game_id: {
+    type: "string",
+    description: "TitleID of the game whose token to trade.",
+  },
   side: { type: "string", enum: ["buy", "sell"] },
   amount: {
     type: "string",
-    description: 'Decimal amount: buy = pair currency to spend (e.g. "0.05"), sell = tokens to sell.',
+    description:
+      'Decimal amount: buy = pair currency to spend (e.g. "0.05"), sell = tokens to sell.',
   },
-  slippage_percent: { type: "number", description: "Max slippage, percent (default 5)." },
+  slippage_percent: {
+    type: "number",
+    description: "Max slippage, percent (default 5).",
+  },
 } as const;
 
 const LAUNCH_PROP = {
   launch: {
     type: "object",
-    description: "The whole answer of the platform MCP tool build_token_launch_tx (Transaction/Approvals or SolanaLaunch).",
+    description:
+      "The whole answer of the platform MCP tool build_token_launch_tx, unchanged (ChainID, Transaction/Approvals or SolanaLaunch).",
   },
 } as const;
 
@@ -69,8 +81,13 @@ export const TOKEN_TOOLS: Tool[] = [
     description:
       "Turn the answer of the platform MCP tool build_token_launch_tx into unsigned transactions for YOUR wallet: EVM calls " +
       "(approvals, then the launch) or a base64 Solana transaction. Sign and send them yourself, then call the platform " +
-      "MCP tool submit_launch_tx with the hash/signature.",
-    inputSchema: { type: "object", properties: LAUNCH_PROP, required: ["launch"] },
+      "MCP tool submit_launch_tx with the hash/signature. Only a launch of the platform is accepted: its addresses are " +
+      "checked against the platform's public chain registry (LAUNCH_NOT_PLATFORM otherwise).",
+    inputSchema: {
+      type: "object",
+      properties: LAUNCH_PROP,
+      required: ["launch"],
+    },
   },
   {
     name: "send_launch_tx",
@@ -79,8 +96,14 @@ export const TOKEN_TOOLS: Tool[] = [
     description:
       "Sign the launch from build_token_launch_tx with the local key and send it (spends the creation fee and the optional " +
       "first buy from that wallet). The wallet must be the one passed to build_token_launch_tx. Returns the hash/signature: " +
-      "then call the platform MCP tool submit_launch_tx with it.",
-    inputSchema: { type: "object", properties: LAUNCH_PROP, required: ["launch"] },
+      "then call the platform MCP tool submit_launch_tx with it. Signs ONLY a launch of the platform: the launch contract " +
+      "or program, the approvals and the RPC are checked against the platform's public chain registry, anything else is " +
+      "refused with LAUNCH_NOT_PLATFORM and nothing is signed.",
+    inputSchema: {
+      type: "object",
+      properties: LAUNCH_PROP,
+      required: ["launch"],
+    },
   },
   {
     name: "quote_token_trade",
@@ -89,7 +112,11 @@ export const TOKEN_TOOLS: Tool[] = [
     description:
       "Live quote for buying or selling a game's token (new stack: EVM Uniswap V4 or Solana): what you receive and the " +
       "minimum after slippage. Read-only.",
-    inputSchema: { type: "object", properties: TRADE_PROPS, required: ["game_id", "side", "amount"] },
+    inputSchema: {
+      type: "object",
+      properties: TRADE_PROPS,
+      required: ["game_id", "side", "amount"],
+    },
   },
   {
     name: "build_token_trade",
@@ -102,8 +129,14 @@ export const TOKEN_TOOLS: Tool[] = [
       type: "object",
       properties: {
         ...TRADE_PROPS,
-        wallet: { type: "string", description: "Address that will sign and send." },
-        referral: { type: "string", description: "Solana only: referral address (yours, for example)." },
+        wallet: {
+          type: "string",
+          description: "Address that will sign and send.",
+        },
+        referral: {
+          type: "string",
+          description: "Solana only: referral address (yours, for example).",
+        },
       },
       required: ["game_id", "side", "amount", "wallet"],
     },
@@ -118,7 +151,10 @@ export const TOKEN_TOOLS: Tool[] = [
       type: "object",
       properties: {
         ...TRADE_PROPS,
-        referral: { type: "string", description: "Solana only: referral address." },
+        referral: {
+          type: "string",
+          description: "Solana only: referral address.",
+        },
       },
       required: ["game_id", "side", "amount"],
     },
@@ -129,24 +165,32 @@ export const TOKEN_TOOLS: Tool[] = [
 
 function evmKey(): string | null {
   const file = env("IDOSGAMES_EVM_KEY_FILE");
-  const raw = file ? readFileSync(file, "utf8").trim() : env("IDOSGAMES_EVM_PRIVATE_KEY");
+  const raw = file
+    ? readFileSync(file, "utf8").trim()
+    : env("IDOSGAMES_EVM_PRIVATE_KEY");
   if (!raw) return null;
   const k = raw.startsWith("0x") ? raw : `0x${raw}`;
-  if (!/^0x[0-9a-fA-F]{64}$/.test(k)) throw new Error("IDOSGAMES_EVM_PRIVATE_KEY is not a 32-byte hex key");
+  if (!/^0x[0-9a-fA-F]{64}$/.test(k))
+    throw new Error("IDOSGAMES_EVM_PRIVATE_KEY is not a 32-byte hex key");
   return k;
 }
 
 function solanaSecret(): Uint8Array | null {
   const file = env("IDOSGAMES_SOLANA_KEYPAIR");
-  const raw = file ? readFileSync(file, "utf8") : env("IDOSGAMES_SOLANA_PRIVATE_KEY");
+  const raw = file
+    ? readFileSync(file, "utf8")
+    : env("IDOSGAMES_SOLANA_PRIVATE_KEY");
   if (!raw) return null;
   let bytes: unknown;
   try {
     bytes = JSON.parse(raw);
   } catch {
-    throw new Error("The Solana key must be a JSON array of 64 bytes (solana-keygen format)");
+    throw new Error(
+      "The Solana key must be a JSON array of 64 bytes (solana-keygen format)",
+    );
   }
-  if (!Array.isArray(bytes) || bytes.length !== 64) throw new Error("The Solana key must be a JSON array of 64 bytes");
+  if (!Array.isArray(bytes) || bytes.length !== 64)
+    throw new Error("The Solana key must be a JSON array of 64 bytes");
   return Uint8Array.from(bytes as number[]);
 }
 
@@ -158,7 +202,10 @@ const web3Lib = () => import("@solana/web3.js");
 
 async function evmSigner(rpcUrl: string) {
   const key = evmKey();
-  if (!key) throw new Error("No EVM key: set IDOSGAMES_EVM_PRIVATE_KEY (or IDOSGAMES_EVM_KEY_FILE) for this MCP server");
+  if (!key)
+    throw new Error(
+      "No EVM key: set IDOSGAMES_EVM_PRIVATE_KEY (or IDOSGAMES_EVM_KEY_FILE) for this MCP server",
+    );
   const { ethers } = await ethersLib();
   const provider = new ethers.JsonRpcProvider(rpcUrl);
   return { provider, wallet: new ethers.Wallet(key, provider) };
@@ -166,7 +213,10 @@ async function evmSigner(rpcUrl: string) {
 
 async function solanaKeypair() {
   const secret = solanaSecret();
-  if (!secret) throw new Error("No Solana key: set IDOSGAMES_SOLANA_KEYPAIR (path) or IDOSGAMES_SOLANA_PRIVATE_KEY");
+  if (!secret)
+    throw new Error(
+      "No Solana key: set IDOSGAMES_SOLANA_KEYPAIR (path) or IDOSGAMES_SOLANA_PRIVATE_KEY",
+    );
   const { Keypair } = await web3Lib();
   return Keypair.fromSecretKey(secret);
 }
@@ -185,9 +235,14 @@ async function sendEvmCalls(
 ): Promise<string[]> {
   const hashes: string[] = [];
   for (const c of calls) {
-    const tx = await wallet.sendTransaction({ to: c.to, data: c.data, value: c.value ?? 0n });
+    const tx = await wallet.sendTransaction({
+      to: c.to,
+      data: c.data,
+      value: c.value ?? 0n,
+    });
     const receipt = await tx.wait();
-    if (!receipt || receipt.status !== 1) throw new Error(`Transaction reverted: ${tx.hash}`);
+    if (!receipt || receipt.status !== 1)
+      throw new Error(`Transaction reverted: ${tx.hash}`);
     hashes.push(tx.hash);
   }
   return hashes;
@@ -200,9 +255,20 @@ async function confirmSolana(
   lastValidBlockHeight: number,
 ): Promise<void> {
   for (;;) {
-    const status = (await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })).value[0];
-    if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err)} (${signature})`);
-    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return;
+    const status = (
+      await connection.getSignatureStatuses([signature], {
+        searchTransactionHistory: true,
+      })
+    ).value[0];
+    if (status?.err)
+      throw new Error(
+        `Transaction failed: ${JSON.stringify(status.err)} (${signature})`,
+      );
+    if (
+      status?.confirmationStatus === "confirmed" ||
+      status?.confirmationStatus === "finalized"
+    )
+      return;
     if ((await connection.getBlockHeight("confirmed")) > lastValidBlockHeight)
       throw new Error(`Transaction expired before confirmation: ${signature}`);
     await new Promise((r) => setTimeout(r, 1500));
@@ -215,7 +281,9 @@ const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 type LaunchAnswer = {
   Chain?: string;
+  ChainID?: number;
   From?: string;
+  /** Не используется: RPC берётся из реестра (`launchGuard.ts`). */
   RpcUrl?: string;
   Approvals?: EvmCallJson[];
   Transaction?: EvmCallJson & { chainId?: number };
@@ -224,26 +292,35 @@ type LaunchAnswer = {
 
 function launchOf(args: Record<string, unknown> | undefined): LaunchAnswer {
   const raw = args?.["launch"];
-  if (!raw || typeof raw !== "object") throw new Error("'launch' must be the answer of build_token_launch_tx");
+  if (!raw || typeof raw !== "object")
+    throw new Error("'launch' must be the answer of build_token_launch_tx");
   // Агент мог передать конверт ответа целиком ({ Success, Data }).
   const data = (raw as { Data?: unknown }).Data;
   return (data && typeof data === "object" ? data : raw) as LaunchAnswer;
 }
 
-const bigOf = (v: string | number | null | undefined) => BigInt(v == null || v === "" ? 0 : v);
+/** Реестр сетей для сторожа выпуска: тот же адрес движка, что у сделок. */
+const guard = () => ({ engineApi: engineApi() });
 
-async function buildLaunch(args: Record<string, unknown> | undefined): Promise<unknown> {
+async function buildLaunch(
+  args: Record<string, unknown> | undefined,
+): Promise<unknown> {
   const a = launchOf(args);
   if (a.SolanaLaunch) {
+    // Сторож первым: чужой выпуск отказан до загрузки библиотек сети и до ключа.
+    const guarded = await guardSolanaLaunch(a.SolanaLaunch, a.ChainID, guard());
     const { Connection } = await web3Lib();
     const { buildSolanaLaunchTransaction } = await solLib();
-    const p = a.SolanaLaunch;
-    const connection = new Connection(p.rpcUrl || "https://api.mainnet-beta.solana.com", "confirmed");
+    const p = { ...a.SolanaLaunch, rpcUrl: guarded.rpcUrl };
+    const connection = new Connection(guarded.rpcUrl, "confirmed");
     const built = await buildSolanaLaunchTransaction(connection, p);
     const bytes =
       "version" in built.tx
         ? built.tx.serialize()
-        : built.tx.serialize({ requireAllSignatures: false, verifySignatures: false });
+        : built.tx.serialize({
+            requireAllSignatures: false,
+            verifySignatures: false,
+          });
     return {
       chain: "solana",
       signer: p.creator,
@@ -253,26 +330,38 @@ async function buildLaunch(args: Record<string, unknown> | undefined): Promise<u
       next: "Sign with the creator wallet, send it, then call submit_launch_tx with the signature.",
     };
   }
-  if (!a.Transaction) throw new Error("'launch' has neither Transaction (EVM) nor SolanaLaunch");
+  if (!a.Transaction)
+    throw new Error("'launch' has neither Transaction (EVM) nor SolanaLaunch");
+  const plan = await guardEvmLaunch(a, guard());
   return {
     chain: "evm",
     signer: a.From,
-    chainId: a.Transaction.chainId,
-    calls: [...(a.Approvals ?? []), a.Transaction].map((c) => ({ to: c.to, data: c.data, value: String(bigOf(c.value)) })),
+    chainId: plan.chainId,
+    calls: plan.calls.map((c) => ({
+      to: c.to,
+      data: c.data,
+      value: String(c.value),
+    })),
     next: "Send the calls in order from the signer, then call submit_launch_tx with the hash of the last one.",
   };
 }
 
-async function sendLaunch(args: Record<string, unknown> | undefined): Promise<unknown> {
+async function sendLaunch(
+  args: Record<string, unknown> | undefined,
+): Promise<unknown> {
   const a = launchOf(args);
   if (a.SolanaLaunch) {
+    // Сторож первым: чужой выпуск отказан до загрузки библиотек сети и до ключа.
+    const guarded = await guardSolanaLaunch(a.SolanaLaunch, a.ChainID, guard());
     const { Connection } = await web3Lib();
     const { buildSolanaLaunchTransaction } = await solLib();
-    const p = a.SolanaLaunch;
+    const p = { ...a.SolanaLaunch, rpcUrl: guarded.rpcUrl };
     const kp = await solanaKeypair();
     if (kp.publicKey.toBase58() !== p.creator)
-      throw new Error(`The local Solana key is ${kp.publicKey.toBase58()}, the launch was built for ${p.creator}`);
-    const connection = new Connection(p.rpcUrl || "https://api.mainnet-beta.solana.com", "confirmed");
+      throw new Error(
+        `The local Solana key is ${kp.publicKey.toBase58()}, the launch was built for ${p.creator}`,
+      );
+    const connection = new Connection(guarded.rpcUrl, "confirmed");
     const built = await buildSolanaLaunchTransaction(connection, p);
     let raw: Uint8Array;
     if ("version" in built.tx) {
@@ -282,32 +371,69 @@ async function sendLaunch(args: Record<string, unknown> | undefined): Promise<un
       built.tx.sign(kp);
       raw = built.tx.serialize();
     }
-    const signature = await connection.sendRawTransaction(raw, { maxRetries: 5 });
+    const signature = await connection.sendRawTransaction(raw, {
+      maxRetries: 5,
+    });
     await confirmSolana(connection, signature, built.lastValidBlockHeight);
-    return { chain: "solana", txHash: signature, mint: built.mint, next: "Call submit_launch_tx with txHash." };
+    return {
+      chain: "solana",
+      txHash: signature,
+      mint: built.mint,
+      next: "Call submit_launch_tx with txHash.",
+    };
   }
-  if (!a.Transaction || !a.RpcUrl) throw new Error("'launch' has neither Transaction + RpcUrl (EVM) nor SolanaLaunch");
-  const { wallet } = await evmSigner(a.RpcUrl);
+  if (!a.Transaction)
+    throw new Error("'launch' has neither Transaction (EVM) nor SolanaLaunch");
+  // ⚠ Подписываем только выпуск платформы: адреса и RPC сверены с реестром (`launchGuard.ts`), не из аргумента.
+  const plan = await guardEvmLaunch(a, guard());
+  const { provider, wallet } = await evmSigner(plan.rpcUrl);
   if (a.From && wallet.address.toLowerCase() !== a.From.toLowerCase())
-    throw new Error(`The local EVM key is ${wallet.address}, the launch was built for ${a.From}`);
-  const calls = [...(a.Approvals ?? []), a.Transaction].map((c) => ({ to: c.to, data: c.data, value: bigOf(c.value) }));
-  const hashes = await sendEvmCalls(wallet, calls);
-  return { chain: "evm", txHash: hashes[hashes.length - 1], approvals: hashes.slice(0, -1), next: "Call submit_launch_tx with txHash." };
+    throw new Error(
+      `The local EVM key is ${wallet.address}, the launch was built for ${a.From}`,
+    );
+  if ((await provider.getNetwork()).chainId !== BigInt(plan.chainId))
+    throw new Error(
+      `The RPC of chain ${plan.chainId} answers for another chain`,
+    );
+  const hashes = await sendEvmCalls(wallet, plan.calls);
+  return {
+    chain: "evm",
+    txHash: hashes[hashes.length - 1],
+    approvals: hashes.slice(0, -1),
+    next: "Call submit_launch_tx with txHash.",
+  };
 }
 
 // ------------------------------------------------------------------ сделки
 
-type TradeInput = { gameId: string; isBuy: boolean; amount: string; slippage: number; referral: string };
+type TradeInput = {
+  gameId: string;
+  isBuy: boolean;
+  amount: string;
+  slippage: number;
+  referral: string;
+};
 
 function tradeInput(args: Record<string, unknown> | undefined): TradeInput {
   const gameId = str(args, "game_id");
   const side = str(args, "side").toLowerCase();
   const amount = str(args, "amount");
   if (!gameId) throw new Error("'game_id' is required");
-  if (side !== "buy" && side !== "sell") throw new Error("'side' must be 'buy' or 'sell'");
-  if (!/^\d+(\.\d+)?$/.test(amount) || Number(amount) <= 0) throw new Error("'amount' must be a positive decimal like \"0.05\"");
-  const s = typeof args?.["slippage_percent"] === "number" ? (args["slippage_percent"] as number) : 5;
-  return { gameId, isBuy: side === "buy", amount, slippage: Math.min(99, Math.max(0, s)), referral: str(args, "referral") };
+  if (side !== "buy" && side !== "sell")
+    throw new Error("'side' must be 'buy' or 'sell'");
+  if (!/^\d+(\.\d+)?$/.test(amount) || Number(amount) <= 0)
+    throw new Error("'amount' must be a positive decimal like \"0.05\"");
+  const s =
+    typeof args?.["slippage_percent"] === "number"
+      ? (args["slippage_percent"] as number)
+      : 5;
+  return {
+    gameId,
+    isBuy: side === "buy",
+    amount,
+    slippage: Math.min(99, Math.max(0, s)),
+    referral: str(args, "referral"),
+  };
 }
 
 /** Рынок токена + запись реестра его версии (адреса только из реестра, не из аргументов). */
@@ -316,18 +442,36 @@ async function tradeContext(gameId: string) {
   const market = await tk.getTokenMarket(gameId, { baseUrl: siteApi() });
   const t = market.Title;
   if (t.Chain === "solana") {
-    const raw = await tk.getSolanaChainConfig(t.ChainID, t.RegistryVersion, { baseUrl: engineApi() });
+    const raw = await tk.getSolanaChainConfig(t.ChainID, t.RegistryVersion, {
+      baseUrl: engineApi(),
+    });
     return { tk, t, solanaRaw: raw, evmCfg: null };
   }
-  const cfg = await tk.getEvmChainConfig(t.ChainID, t.RegistryVersion, { baseUrl: engineApi() });
+  const cfg = await tk.getEvmChainConfig(t.ChainID, t.RegistryVersion, {
+    baseUrl: engineApi(),
+  });
   if (!tk.isV4CoreConfig(cfg)) throw new Error("STACK_NOT_SUPPORTED");
-  return { tk, t, solanaRaw: null, evmCfg: cfg as import("@idosgames/token").V4CoreChainConfig };
+  return {
+    tk,
+    t,
+    solanaRaw: null,
+    evmCfg: cfg as import("@idosgames/token").V4CoreChainConfig,
+  };
 }
 
-async function erc20Decimals(provider: import("ethers").Provider, token: string | null): Promise<number> {
+async function erc20Decimals(
+  provider: import("ethers").Provider,
+  token: string | null,
+): Promise<number> {
   if (!token) return 18;
   const { ethers } = await ethersLib();
-  return Number(await new ethers.Contract(token, ["function decimals() view returns (uint8)"], provider).getFunction("decimals")());
+  return Number(
+    await new ethers.Contract(
+      token,
+      ["function decimals() view returns (uint8)"],
+      provider,
+    ).getFunction("decimals")(),
+  );
 }
 
 async function evmTrade(input: TradeInput, owner: string | null) {
@@ -338,12 +482,31 @@ async function evmTrade(input: TradeInput, owner: string | null) {
   const market = await tk.resolveV4Core(provider, cfg, t.Token);
   const inToken = input.isBuy ? market.launch.quoteToken : t.Token;
   const outToken = input.isBuy ? t.Token : market.launch.quoteToken;
-  const [inDec, outDec] = await Promise.all([erc20Decimals(provider, inToken), erc20Decimals(provider, outToken)]);
+  const [inDec, outDec] = await Promise.all([
+    erc20Decimals(provider, inToken),
+    erc20Decimals(provider, outToken),
+  ]);
   const amountIn = tk.toUnits(input.amount, inDec);
   if (!owner) {
-    const out = await tk.quoteV4CoreMarket(provider, cfg, t.Token, market, input.isBuy, amountIn);
+    const out = await tk.quoteV4CoreMarket(
+      provider,
+      cfg,
+      t.Token,
+      market,
+      input.isBuy,
+      amountIn,
+    );
     const min = tk.withSlippage(out, input.slippage);
-    return { t, cfg, provider, plan: null, quote: { out: tk.fromUnits(out, outDec), minOut: tk.fromUnits(min, outDec) } };
+    return {
+      t,
+      cfg,
+      provider,
+      plan: null,
+      quote: {
+        out: tk.fromUnits(out, outDec),
+        minOut: tk.fromUnits(min, outDec),
+      },
+    };
   }
   const plan = await tk.buildV4CoreTrade({
     provider,
@@ -359,7 +522,10 @@ async function evmTrade(input: TradeInput, owner: string | null) {
     cfg,
     provider,
     plan,
-    quote: { out: tk.fromUnits(plan.quoted, outDec), minOut: tk.fromUnits(plan.minOut, outDec) },
+    quote: {
+      out: tk.fromUnits(plan.quoted, outDec),
+      minOut: tk.fromUnits(plan.minOut, outDec),
+    },
   };
 }
 
@@ -367,9 +533,19 @@ async function solanaTrade(input: TradeInput, owner: string | null) {
   const { t, solanaRaw } = await tradeContext(input.gameId);
   const { Connection, PublicKey } = await web3Lib();
   const sol = await solLib();
-  const cfg = sol.parseSolanaTradeConfig(solanaRaw, t.ChainID, t.PoolConfiguration ?? null);
-  const rpc = typeof solanaRaw?.["openRpcUrl"] === "string" ? (solanaRaw["openRpcUrl"] as string) : "";
-  const connection = new Connection(rpc || "https://api.mainnet-beta.solana.com", "confirmed");
+  const cfg = sol.parseSolanaTradeConfig(
+    solanaRaw,
+    t.ChainID,
+    t.PoolConfiguration ?? null,
+  );
+  const rpc =
+    typeof solanaRaw?.["openRpcUrl"] === "string"
+      ? (solanaRaw["openRpcUrl"] as string)
+      : "";
+  const connection = new Connection(
+    rpc || "https://api.mainnet-beta.solana.com",
+    "confirmed",
+  );
   const mint = new PublicKey(t.Token);
   const venue = await sol.resolveSolanaVenue(connection, cfg, mint);
   const [tokenDec, quoteDec] = await Promise.all([
@@ -378,16 +554,29 @@ async function solanaTrade(input: TradeInput, owner: string | null) {
   ]);
   const { toUnits, fromUnits } = await evmLib();
   const BN = (await import("bn.js")).default;
-  const amountIn = new BN(toUnits(input.amount, input.isBuy ? quoteDec : tokenDec).toString());
+  const amountIn = new BN(
+    toUnits(input.amount, input.isBuy ? quoteDec : tokenDec).toString(),
+  );
   const outDec = input.isBuy ? tokenDec : quoteDec;
   const slippageBps = Math.round(input.slippage * 100);
   if (!owner) {
-    const q = await sol.quoteSolanaTrade(connection, cfg, mint, input.isBuy, amountIn, slippageBps, !!input.referral);
+    const q = await sol.quoteSolanaTrade(
+      connection,
+      cfg,
+      mint,
+      input.isBuy,
+      amountIn,
+      slippageBps,
+      !!input.referral,
+    );
     return {
       t,
       connection,
       built: null,
-      quote: { out: fromUnits(BigInt(q.expectedOut.toString()), outDec), minOut: fromUnits(BigInt(q.netMin.toString()), outDec) },
+      quote: {
+        out: fromUnits(BigInt(q.expectedOut.toString()), outDec),
+        minOut: fromUnits(BigInt(q.netMin.toString()), outDec),
+      },
     };
   }
   const built = await sol.buildSolanaTradeTransaction({
@@ -419,7 +608,10 @@ async function chainOf(gameId: string): Promise<"evm" | "solana"> {
 
 async function quoteTrade(args: Record<string, unknown> | undefined) {
   const input = tradeInput(args);
-  const r = (await chainOf(input.gameId)) === "solana" ? await solanaTrade(input, null) : await evmTrade(input, null);
+  const r =
+    (await chainOf(input.gameId)) === "solana"
+      ? await solanaTrade(input, null)
+      : await evmTrade(input, null);
   return {
     game_id: r.t.TitleID,
     chain: r.t.Chain,
@@ -445,7 +637,16 @@ async function buildTrade(args: Record<string, unknown> | undefined) {
       signer: wallet,
       expectedOut: r.quote.out,
       minimumOut: r.quote.minOut,
-      transactionBase64: toBase64(tx.serialize({ requireAllSignatures: false, verifySignatures: false })),
+      // Сделка в PumpSwap (токены pump-варианта выпуска) — v0-транзакция с таблицей адресов.
+      transactionBase64: toBase64(
+        "version" in tx
+          ? tx.serialize()
+          : tx.serialize({
+              requireAllSignatures: false,
+              verifySignatures: false,
+            }),
+      ),
+      versioned: "version" in tx,
       next: "Sign with the wallet and send it before its blockhash expires (about a minute).",
     };
   }
@@ -457,7 +658,11 @@ async function buildTrade(args: Record<string, unknown> | undefined) {
     signer: wallet,
     expectedOut: r.quote.out,
     minimumOut: r.quote.minOut,
-    calls: [...plan.approvals, plan.main].map((c) => ({ to: c.to, data: c.data, value: String(c.value ?? 0n) })),
+    calls: [...plan.approvals, plan.main].map((c) => ({
+      to: c.to,
+      data: c.data,
+      value: String(c.value ?? 0n),
+    })),
     next: "Send the calls in order from the signer (approvals first). The swap expires in 10 minutes.",
   };
 }
@@ -469,11 +674,27 @@ async function sendTrade(args: Record<string, unknown> | undefined) {
     const r = await solanaTrade(input, kp.publicKey.toBase58());
     const tx = r.built!.tx;
     const latest = await r.connection.getLatestBlockhash("confirmed");
-    tx.recentBlockhash = latest.blockhash;
-    tx.sign(kp);
-    const signature = await r.connection.sendRawTransaction(tx.serialize(), { maxRetries: 5 });
+    let raw: Uint8Array;
+    if ("version" in tx) {
+      tx.message.recentBlockhash = latest.blockhash;
+      tx.sign([kp]);
+      raw = tx.serialize();
+    } else {
+      tx.recentBlockhash = latest.blockhash;
+      tx.sign(kp);
+      raw = tx.serialize();
+    }
+    const signature = await r.connection.sendRawTransaction(raw, {
+      maxRetries: 5,
+    });
     await confirmSolana(r.connection, signature, latest.lastValidBlockHeight);
-    return { chain: "solana", txHash: signature, wallet: kp.publicKey.toBase58(), expectedOut: r.quote.out, minimumOut: r.quote.minOut };
+    return {
+      chain: "solana",
+      txHash: signature,
+      wallet: kp.publicKey.toBase58(),
+      expectedOut: r.quote.out,
+      minimumOut: r.quote.minOut,
+    };
   }
   const probe = await tradeContext(input.gameId);
   const { wallet } = await evmSigner(String(probe.evmCfg!.openRpcUrl));
@@ -507,12 +728,18 @@ async function localWallet() {
   };
 }
 
-export async function callTokenTool(name: string, args: Record<string, unknown> | undefined): Promise<Result | null> {
+export async function callTokenTool(
+  name: string,
+  args: Record<string, unknown> | undefined,
+): Promise<Result | null> {
   const run = async (work: () => Promise<unknown>): Promise<Result> => {
     try {
       return { ok: true, value: await work() };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
   };
   switch (name) {
