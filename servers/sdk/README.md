@@ -41,23 +41,20 @@ IDOSGAMES_REGISTRY_URL=https://cloud.idosgames.com/drive/registry/latest
 | `get_host_scaffold` | The host-shell files for a new project                        |
 | `get_manifest`      | `@idosgames` runtime packages + exact versions                |
 | `search {query}`    | Keyword search over modules and skills                        |
-| `validate_asset`    | Check a video-studio asset with the studio's own validator    |
-| `validate_video`    | Check a video package `{ spec, assets }`; `title_id` → link   |
-| `validate_cartoon`  | Check a cartoon-studio project; `ops` → apply and report      |
 | `get_local_wallet`  | Addresses of the wallets this server can sign with            |
 | `build_launch_tx`   | Hosted `build_token_launch_tx` answer → unsigned transactions |
 | `send_launch_tx`    | Sign and send that launch with the local key (platform only)  |
 | `quote_token_trade` | Live quote for buying or selling a game's token               |
 | `build_token_trade` | Unsigned buy or sell for a wallet you control                 |
 | `send_token_trade`  | Buy or sell with the local key                                |
+| `describe_video_project` | A video studio project as compact text, the director's view |
+| `validate_video_project` | Open a project like the studio and apply edit operations |
+| `check_video_project` | The studio's free checks (overlapping lines, speaker off shot…) |
+| `list_video_library` | Ready characters, skies, music and sounds to reference by `lib:` ref |
 
 Tools **return** content; the agent writes files into its own project (standard MCP pattern). A
 typical flow: `get_host_scaffold` → write to root → `get_module {id}` for each chosen module → write
 to `src/modules/{id}/` and register in `src/modules.ts` → install `get_manifest` versions.
-
-`validate_asset` / `validate_video` run the code of `@idosgames/timeline` bundled into this server —
-the same checks a player's studio makes when it opens a video, free and offline. The paid steps
-(`plan_video`, `generate_asset`) are on the platform server below.
 
 ## Game tokens from your own wallet
 
@@ -73,6 +70,14 @@ signs them. Keys come only from this server's environment and never leave your c
 
 No spending caps: every `send_*` call spends from that wallet exactly what it asks for.
 
+## Video studio projects with your own AI
+
+Your own agent (Claude Code, Codex, Cursor…) can edit your videos from idosgames.com/ai/video-studio at its own cost,
+on every plan: read and save them with the hosted server (`list_video_projects`, `get_video_project`,
+`save_video_project` with the version you read; a newer version is a conflict, never an overwrite), and edit them here
+with the studio's own code, free and offline (`describe_video_project` → edit operations → `validate_video_project` →
+`check_video_project` → save). The studio open in a browser picks up the new version.
+
 ## The second iDos Games server
 
 This server serves game **code**. A Title's live **data** — its configuration, AI-generated assets, the
@@ -84,4 +89,4 @@ first tool call starts the sign-in). Both are listed at
 
 ## License
 
-MIT
+MIT. The bundled video studio code (`@idosgames/video-studio`) keeps its own license, BUSL-1.1.

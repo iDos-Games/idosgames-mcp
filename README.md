@@ -54,18 +54,13 @@ What your assistant can do with it:
   spends your account's credits, so the assistant can check `list_ai_tiers` and `estimate_media_cost` before
   running it.
 - **Task board**: projects, columns, cards, assignees and comments.
+- **Video studio projects** (`video:read`, `video:write`): your videos from idosgames.com/ai/video-studio, for your
+  own AI on every plan. Save with the version you read: a project changed in the meantime is never overwritten.
 - **Ship builds**: upload a ready web build, get a test link, then put it live for players.
 - **Game modules and SDK skills** (read-only, no game needed): the project scaffold (`get_host_scaffold`), ready
   games and systems such as store, quests, inventory, leaderboard and multiplayer (`list_modules`,
   `search_modules`, `get_module`), exact SDK package versions (`get_manifest`) and how-to skills for the SDK
   (`list_skills`, `get_skill`).
-- **Video studio catalog** (read-only, no game needed): the formats of short videos and everything a video can
-  name (`list_video_formats`, `get_video_format`), the library of ready characters, scenes and music
-  (`search_assets`) and complete example videos (`list_video_templates`).
-- **Write videos for the video studio** (paid with credits): `plan_video` turns an idea into a ready video by the
-  studio's AI director, `generate_asset` makes a character, scene, prop or music for it and puts it in its place.
-  The answer is the video package (`{ spec, assets }`) and a link that opens it in the app's editor; the MP4 is
-  made on the player's device. `publish_asset` puts the assets into the app's Workshop as its official content.
 
 Every tool has a `title` and `readOnlyHint` / `destructiveHint` / `openWorldHint` annotations; `create_title`
 also says `idempotentHint: false` (every successful call is another game).
@@ -119,11 +114,10 @@ Serves the iDos Games **Module & Skills Registry** to coding agents:
 | `get_manifest` | Runtime `@idosgames/*` packages and their exact versions |
 | `list_skills` / `get_skill` | How to code against `@idosgames/core`, the module contract and composition |
 | `search` | Find a ready module by the feature you need |
-| `validate_asset` / `validate_video` | Check a video-studio asset or video package with the studio's own code; with `title_id` — the link that opens the video in the app |
-| `validate_cartoon` | Check a 3D cartoon studio project with the studio's own code; with `ops` — apply edit operations and get each one's errors |
 | `get_local_wallet` | Addresses of the wallets this server can sign with (keys stay local, never returned) |
 | `build_launch_tx` / `send_launch_tx` | Turn the hosted `build_token_launch_tx` answer into transactions for your wallet, or sign and send them with the local key. Only a launch of the platform is signed: its addresses are checked against the public chain registry |
 | `quote_token_trade` / `build_token_trade` / `send_token_trade` | Quote, build (unsigned) or sign and send a buy or sell of a game's token (EVM Uniswap V4, Solana) |
+| `describe_video_project` / `validate_video_project` / `check_video_project` / `list_video_library` | Edit your video studio projects with the studio's own code, free and offline: the director's view of a project, edit operations applied like the studio, the studio's checks, and ready characters, skies and music to reference. Read and save the projects with the hosted server (`list_video_projects`, `get_video_project`, `save_video_project`) |
 
 All registry tools are read-only and return content. The agent writes the files into its own project. The registry
 is bundled in the package, so it also works offline.
@@ -204,5 +198,6 @@ Claude Code, `.mcp.json`:
 
 ## License
 
-The SDK server (`@idosgames/mcp`) is MIT-licensed; see [LICENSE](LICENSE). The hosted iDos Games server is a
+The SDK server (`@idosgames/mcp`) is MIT-licensed; see [LICENSE](LICENSE). The video studio code bundled into it (`@idosgames/video-studio`) keeps
+its own license, BUSL-1.1. The hosted iDos Games server is a
 service covered by the iDos Games [terms](https://idosgames.com/terms).

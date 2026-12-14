@@ -13,8 +13,7 @@ import {
   moduleExportName,
 } from "./registry.js";
 import { callTokenTool, TOKEN_TOOLS } from "./token.js";
-import { callVideoTool, VIDEO_TOOLS } from "./video.js";
-import { callCartoonTool, CARTOON_TOOLS } from "./cartoon.js";
+import { callVideoStudioTool, VIDEO_STUDIO_TOOLS } from "./video-studio.js";
 
 // Injected at build time from package.json (tsup.config.ts `define`). Run from source (tests, tsx) it
 // is absent — hence the fallback instead of a ReferenceError.
@@ -127,9 +126,8 @@ const TOOLS: Tool[] = [
       required: ["query"],
     },
   },
-  ...VIDEO_TOOLS,
-  ...CARTOON_TOOLS,
   ...TOKEN_TOOLS,
+  ...VIDEO_STUDIO_TOOLS,
 ];
 
 const json = (value: unknown): CallToolResult => ({
@@ -155,8 +153,6 @@ const SERVER_INSTRUCTIONS = [
   "get_host_scaffold (the host shell for a new project), list_modules / search / get_module (composable",
   "game/app module source you write under src/modules/{id}/), get_manifest (exact @idosgames/* runtime",
   "versions), and list_skills / get_skill (how to code against @idosgames/core and the module contract).",
-  "validate_asset / validate_video check a video-studio asset or video package with the studio's own code (free, offline).",
-  "validate_cartoon checks a 3D cartoon studio project and applies edit operations with the studio's own code (free, offline).",
   "It does NOT read or change any live Title's data.",
   "To configure a live Title's settings (TitlePublicConfiguration) or generate assets",
   "(image / audio / 3D / video / text), that is a SEPARATE server — the iDosGames Title-configuration MCP:",
@@ -167,6 +163,10 @@ const SERVER_INSTRUCTIONS = [
   "where the publisher picks the Titles and permissions to grant.",
   '.mcp.json: {"idosgames-title": {"type": "http", "url": "https://site.idosgames.com/api/v2/mcp"}}.',
   "Rule of thumb: game CODE → this server; a Title's live config DATA and generated ASSETS → the backend v2/mcp server.",
+  "Video studio projects of the user (idosgames.com/ai/video-studio): read and save them with the backend server",
+  "(list_video_projects, get_video_project, save_video_project with the version you read); edit them here with the",
+  "studio's own code, free and offline: describe_video_project, validate_video_project (apply edit operations),",
+  "check_video_project (the studio's checks), list_video_library (ready characters, skies, music to reference).",
 ].join(" ");
 
 export function createServer(): Server {
@@ -270,12 +270,10 @@ export function createServer(): Server {
           return json({ modules, skills });
         }
         default: {
-          const cartoon = callCartoonTool(name, args);
-          if (cartoon) return cartoon.ok ? json(cartoon.value) : fail(cartoon.error);
-          const video = await callVideoTool(name, args);
-          if (video) return video.ok ? json(video.value) : fail(video.error);
           const token = await callTokenTool(name, args);
           if (token) return token.ok ? json(token.value) : fail(token.error);
+          const video = callVideoStudioTool(name, args);
+          if (video) return video.ok ? json(video.value) : fail(video.error);
           return fail(`Unknown tool: ${name}`);
         }
       }
