@@ -4,7 +4,7 @@
 FROM node:22-alpine
 
 ENV NODE_ENV=production
-RUN npm install -g @idosgames/mcp@0.1.75 && npm cache clean --force
+RUN npm install -g @idosgames/mcp@0.1.76 && npm cache clean --force
 
 USER node
 ENTRYPOINT ["idosgames-mcp"]
