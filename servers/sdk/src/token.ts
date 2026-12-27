@@ -48,11 +48,16 @@ const TRADE_PROPS = {
   amount: {
     type: "string",
     description:
-      'Decimal amount: buy = pair currency to spend (e.g. "0.05"), sell = tokens to sell.',
+      'Decimal amount: buy = pair currency to spend (e.g. "0.05"; the native coin with pay_with_native_coin), sell = tokens to sell.',
   },
   slippage_percent: {
     type: "number",
     description: "Max slippage, percent (default 5).",
+  },
+  pay_with_native_coin: {
+    type: "boolean",
+    description:
+      "Only for a token paired with another token (a remix paired with the original's token): true = spend the network's native coin (SOL, BNB, ETH) on a buy and receive it on a sell, exchanged through the pair token in the same transaction; 'amount' of a buy is then in the native coin. Default false = trade in the pair currency.",
   },
 } as const;
 
@@ -412,6 +417,7 @@ type TradeInput = {
   amount: string;
   slippage: number;
   referral: string;
+  payWithNative: boolean;
 };
 
 function tradeInput(args: Record<string, unknown> | undefined): TradeInput {
@@ -433,6 +439,7 @@ function tradeInput(args: Record<string, unknown> | undefined): TradeInput {
     amount,
     slippage: Math.min(99, Math.max(0, s)),
     referral: str(args, "referral"),
+    payWithNative: args?.["pay_with_native_coin"] === true,
   };
 }
 
@@ -451,11 +458,26 @@ async function tradeContext(gameId: string) {
     baseUrl: engineApi(),
   });
   if (!tk.isV4CoreConfig(cfg)) throw new Error("STACK_NOT_SUPPORTED");
+  type Cfg = import("@idosgames/token").V4CoreChainConfig;
+  // The pair token (the original of a remix) may come from a deployer of an earlier registry version.
+  const older = () =>
+    Promise.all(
+      Array.from({ length: Math.max(0, t.RegistryVersion - 1) }, (_, i) =>
+        tk
+          .getEvmChainConfig(t.ChainID, t.RegistryVersion - 1 - i, {
+            baseUrl: engineApi(),
+          })
+          .then(
+            (c) => c as Cfg | null,
+            () => null,
+          ),
+      ),
+    );
   return {
     tk,
     t,
     solanaRaw: null,
-    evmCfg: cfg as import("@idosgames/token").V4CoreChainConfig,
+    evmCfg: { ...(cfg as Cfg), otherConfigs: older },
   };
 }
 
@@ -480,15 +502,19 @@ async function evmTrade(input: TradeInput, owner: string | null) {
   const { ethers } = await ethersLib();
   const provider = new ethers.JsonRpcProvider(cfg.openRpcUrl);
   const market = await tk.resolveV4Core(provider, cfg, t.Token);
-  const inToken = input.isBuy ? market.launch.quoteToken : t.Token;
-  const outToken = input.isBuy ? t.Token : market.launch.quoteToken;
+  // A token paired with the native coin is traded in it anyway.
+  const viaNative = input.payWithNative && !!market.launch.quoteToken;
+  const payToken = viaNative ? null : market.launch.quoteToken;
+  const inToken = input.isBuy ? payToken : t.Token;
+  const outToken = input.isBuy ? t.Token : payToken;
   const [inDec, outDec] = await Promise.all([
     erc20Decimals(provider, inToken),
     erc20Decimals(provider, outToken),
   ]);
   const amountIn = tk.toUnits(input.amount, inDec);
   if (!owner) {
-    const out = await tk.quoteV4CoreMarket(
+    const quote = viaNative ? tk.quoteViaNative : tk.quoteV4CoreMarket;
+    const q = await quote(
       provider,
       cfg,
       t.Token,
@@ -496,6 +522,8 @@ async function evmTrade(input: TradeInput, owner: string | null) {
       input.isBuy,
       amountIn,
     );
+    if (q === null) throw new Error("NATIVE_ROUTE_NOT_FOUND");
+    const out = typeof q === "bigint" ? q : q.out;
     const min = tk.withSlippage(out, input.slippage);
     return {
       t,
@@ -516,6 +544,7 @@ async function evmTrade(input: TradeInput, owner: string | null) {
     isBuy: input.isBuy,
     amountIn,
     slippagePercentage: input.slippage,
+    payWithNative: viaNative,
   });
   return {
     t,
@@ -550,7 +579,7 @@ async function solanaTrade(input: TradeInput, owner: string | null) {
   const venue = await sol.resolveSolanaVenue(connection, cfg, mint);
   const [tokenDec, quoteDec] = await Promise.all([
     sol.mintDecimals(connection, mint),
-    sol.mintDecimals(connection, venue.quoteMint),
+    input.payWithNative ? 9 : sol.mintDecimals(connection, venue.quoteMint),
   ]);
   const { toUnits, fromUnits } = await evmLib();
   const BN = (await import("bn.js")).default;
@@ -568,6 +597,7 @@ async function solanaTrade(input: TradeInput, owner: string | null) {
       amountIn,
       slippageBps,
       !!input.referral,
+      input.payWithNative,
     );
     return {
       t,
@@ -589,6 +619,7 @@ async function solanaTrade(input: TradeInput, owner: string | null) {
     slippageBps,
     referral: input.referral || null,
     titleId: t.TitleID,
+    payWithNative: input.payWithNative,
   });
   return {
     t,
