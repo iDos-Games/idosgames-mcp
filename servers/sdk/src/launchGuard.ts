@@ -6,8 +6,8 @@
 // (`tradeContext`: «адреса только из реестра, не из аргументов»):
 //   - EVM: получатель выпуска — деплоер площадки из реестра сетей платформы, разрешения — только `approve` валюты
 //     пары реестра этому же деплоеру, RPC — из реестра;
-//   - Solana: программа — `creator_hub` реестра, пул платформы, таблица адресов и конфиг DBC — из той же записи
-//     реестра, RPC — из реестра.
+//   - Solana: программа — `creator_hub` реестра, пул платформы, таблица адресов, конфиг DBC и уровень Raydium — из той
+//     же записи реестра, RPC — из реестра.
 // Реестр не ответил или адрес не из него — отказ, ничего не подписывается.
 //
 // Версию реестра у черновика знает сервер (игра запинена при создании), в ответе её нет, поэтому сверка идёт по всем
@@ -49,6 +49,7 @@ export interface SolanaLaunchLike {
   platformPool?: string | null;
   addressLookupTable?: string | null;
   dbcConfig?: string | null;
+  raydiumLevel?: string | null;
 }
 
 type Json = Record<string, unknown>;
@@ -194,13 +195,23 @@ function solanaMismatch(body: Json, p: SolanaLaunchLike): string | null {
   const pool = text(p.platformPool);
   if (pool && pool !== text(body["platformPoolContractAddress"]))
     return `${pool} is not the platform pool of this cluster`;
+  const raydium = isObject(body["raydium"]) ? body["raydium"] : {};
   const table = text(p.addressLookupTable);
   if (
     table &&
     table !== text(body["addressLookupTable"]) &&
-    table !== text(body["pumpAddressLookupTable"])
+    table !== text(body["pumpAddressLookupTable"]) &&
+    table !== text(raydium["addressLookupTable"])
   )
     return `${table} is not an address table of the platform`;
+  const level = text(p.raydiumLevel);
+  if (level) {
+    const levels = (Array.isArray(raydium["levels"]) ? raydium["levels"] : [])
+      .map((l) => (isObject(l) ? text(l["level"]) : ""))
+      .filter(Boolean);
+    if (!levels.includes(level))
+      return `${level} is not a Raydium level of the platform`;
+  }
   const config = text(p.dbcConfig);
   if (config) {
     const tiers = (Array.isArray(body["poolTiers"]) ? body["poolTiers"] : [])
@@ -217,7 +228,7 @@ function solanaMismatch(body: Json, p: SolanaLaunchLike): string | null {
 
 /**
  * `SolanaLaunch` из ответа `build_token_launch_tx` → можно собирать и подписывать: программа, пул платформы, таблица
- * адресов и конфиг DBC принадлежат ОДНОЙ записи реестра (кластер + версия). Иначе отказ {@link LAUNCH_NOT_PLATFORM}.
+ * адресов, конфиг DBC и уровень Raydium принадлежат ОДНОЙ записи реестра (кластер + версия). Иначе отказ {@link LAUNCH_NOT_PLATFORM}.
  *
  * ⚠ Программа `creator_hub` у mainnet и devnet одна: кластер называет `ChainID` ответа. Без него кластер находится
  * по остальным адресам; подошли оба — отказ, а не догадка (иначе выпуск devnet ушёл бы в mainnet).
